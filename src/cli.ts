@@ -25,7 +25,15 @@ import { ProjectMemory } from "./core/memory.js";
 import { diffText, applyDiff } from "./core/patch.js";
 import { redact } from "./core/secrets.js";
 import { chatTui } from "./tui/tui.js";
-import { agentById, ALL_AGENTS, type OpenXoraAgent, type AgentContext } from "./agents/index.js";
+import {
+  agentById,
+  ALL_AGENTS,
+  workersForScale,
+  allWorkerIds,
+  describeScale,
+  type OpenXoraAgent,
+  type AgentContext,
+} from "./agents/index.js";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 
@@ -322,13 +330,39 @@ async function variantCmd(): Promise<void> {
 async function agentsCmd(): Promise<void> {
   console.log(`=== ${IDENTITY.name} · agentes (família ${IDENTITY.family}) ===`);
   console.log(`provedor padrão: GitHub Copilot | modelo padrão: ${DEFAULT_MODEL}\n`);
-  for (const a of ALL_AGENTS) {
-    const badge = a.kind === "supervisor" ? "👁️  supervisão" : "⚙️  execução";
-    console.log(`  ${a.id.padEnd(22)} ${a.name.padEnd(22)} ${badge}`);
+  console.log("Agentes de execução (workers):");
+  for (const a of ALL_AGENTS.filter((x) => x.kind === "worker")) {
+    const scale = a.scale ? ` (escala ${a.scale}+)` : " (base)";
+    console.log(`  ${a.id.padEnd(20)} ${a.name.padEnd(20)}${scale}`);
     console.log(`                      ${a.description}`);
   }
+  console.log("\nAgentes de supervisão (sempre ativos com --apply --authorize):");
+  for (const a of ALL_AGENTS.filter((x) => x.kind === "supervisor")) {
+    console.log(`  ${a.id.padEnd(20)} ${a.name.padEnd(20)} 👁️  supervisão`);
+    console.log(`                      ${a.description}`);
+  }
+  console.log("\nEscala de trabalho (quanto mais agentes, mais trabalho e mais resultados):");
+  for (let s = 1; s <= 6; s++) {
+    console.log(`  ${describeScale(s)}`);
+  }
   console.log("\nfluxo recomendado: supervisor-code → code-writer → supervisor-security → debugger → test-runner");
-  console.log("use: openxora run-agents \"objetivo\" [dir] [--authorize] [--apply] [--model <modelo>]\n");
+  console.log("use: openxora run-agents \"objetivo\" [dir] [--scale 1-6] [--agents id1,id2] [--authorize] [--apply] [--model <modelo>]\n");
+}
+
+function parseScale(argv: string[]): { scale: number; clean: string[] } {
+  const scaleI = argv.indexOf("--scale");
+  const scale = scaleI >= 0 ? parseInt(argv[scaleI + 1] ?? "1", 10) : 1;
+  const clean = argv.filter((a, i) => a !== "--scale" && i !== scaleI + 1);
+  return { scale: Math.min(Math.max(scale, 1), 6), clean };
+}
+
+function parseAgents(argv: string[]): { ids: string[]; clean: string[] } {
+  const agentsI = argv.indexOf("--agents");
+  if (agentsI < 0) return { ids: [], clean: argv };
+  const raw = argv[agentsI + 1] ?? "";
+  const ids = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  const clean = argv.filter((a, i) => a !== "--agents" && i !== agentsI + 1);
+  return { ids, clean };
 }
 
 async function runAgentsCmd(argv: string[]): Promise<void> {
@@ -336,24 +370,52 @@ async function runAgentsCmd(argv: string[]): Promise<void> {
   const apply = argv.includes("--apply");
   const modelI = argv.indexOf("--model");
   const model = modelI >= 0 ? argv[modelI + 1] : undefined;
-  const clean = argv.filter((a, i) => a !== "--authorize" && a !== "--apply" && a !== "--model" && i !== modelI - 0 && i !== modelI + 1);
-  if (clean.length === 0) {
-    console.error('uso: openxora run-agents "objetivo" [dir] [--authorize] [--apply] [--model <modelo>]');
+  let rest = argv.filter((a, i) => a !== "--model" && i !== modelI + 1);
+
+  const { scale, clean: afterScale } = parseScale(rest);
+  rest = afterScale;
+  const { ids: chosenIds, clean: afterAgents } = parseAgents(rest);
+  rest = afterAgents;
+
+  // Define os workers ativos: escala ou lista explícita
+  let activeWorkerIds: string[];
+  if (chosenIds.length > 0) {
+    // Valida IDs
+    const valid = new Set(allWorkerIds());
+    const invalid = chosenIds.filter((id) => !valid.has(id));
+    if (invalid.length > 0) {
+      console.error(`agente(s) inválido(s): ${invalid.join(", ")}`);
+      console.error(`válidos: ${allWorkerIds().join(", ")}`);
+      process.exit(1);
+    }
+    activeWorkerIds = chosenIds;
+  } else {
+    activeWorkerIds = workersForScale(scale);
+  }
+
+  if (rest.length === 0) {
+    console.error(`uso: openxora run-agents "objetivo" [dir] [--scale 1-6] [--agents id1,id2] [--authorize] [--apply] [--model <modelo>]`);
+    console.error(`escala atual: ${describeScale(scale)}`);
     process.exit(1);
   }
-  const goal = clean[0]!;
-  const root = clean[1] ?? process.cwd();
+  const goal = rest[0]!;
+  const root = rest[1] ?? process.cwd();
 
   const memory = await ProjectMemory.open(root);
   const analysis = await analyzeRepo(root);
   const notes: string[] = [];
   const log = (m: string) => notes.push(m);
 
-  log(`início: "${redact(goal)}" em ${root} | modelo: ${model ?? DEFAULT_MODEL} | provedor: GitHub Copilot`);
+  log(`início: "${redact(goal)}" em ${root}`);
+  log(`modelo: ${model ?? DEFAULT_MODEL} | provedor: GitHub Copilot | escala: ${scale} (${activeWorkerIds.length} worker(s))`);
   log(`análise: ${analysis.totalFiles} arquivos, ${analysis.languages.length} linguagens`);
+  log(`workers ativos: ${activeWorkerIds.join(", ")}`);
 
-  // Ordem: supervisor-code (revisa plano) → code-writer → supervisor-security → debugger → test-runner
-  const order = ["supervisor-code", "code-writer", "supervisor-security", "debugger", "test-runner"];
+  // Ordem de execução: supervisores primeiro (revisam plano), depois workers,
+  // depois supervisores novamente (auditoria final). Supervisores só gravam
+  // quando --authorize --apply.
+  const supervisorOrder = ["supervisor-code", "supervisor-security"];
+  const order: string[] = [...supervisorOrder, ...activeWorkerIds, ...supervisorOrder];
 
   let ctx: AgentContext = {
     root,
@@ -382,7 +444,6 @@ async function runAgentsCmd(argv: string[]): Promise<void> {
       if (res.suggestedCommands) {
         log(`  comandos sugeridos: ${res.suggestedCommands.join(", ")}`);
       }
-      // Passa sugestões adiante no contexto para os supervisores auditar
       if (res.suggestedCommands) ctx.suggestedCommands = res.suggestedCommands;
       if (res.status === "blocked" && agent.kind === "supervisor") {
         log(`supervisor ${agent.id} bloqueou o fluxo; interrompendo.`);
@@ -393,11 +454,12 @@ async function runAgentsCmd(argv: string[]): Promise<void> {
     }
   }
 
-  await memory.append("run-agents", JSON.stringify({ goal: redact(goal), root, model: model ?? DEFAULT_MODEL, notes }));
+  await memory.append("run-agents", JSON.stringify({ goal: redact(goal), root, model: model ?? DEFAULT_MODEL, scale, workers: activeWorkerIds, notes }));
 
   console.log(`\n=== ${IDENTITY.name} · run-agents concluído ===`);
   for (const n of notes) console.log(`• ${n}`);
-  console.log("\nrelatório em .openxora/memory.json (nunca com segredos).");
+  console.log(`\nresultado: ${activeWorkerIds.length} worker(s) de execução, ${supervisorOrder.length} supervisor(es).`);
+  console.log("relatório em .openxora/memory.json (nunca com segredos).");
 }
 
 async function main(): Promise<void> {
@@ -461,9 +523,10 @@ function printHelp(): void {
   console.log("  test [dir] [--authorize]  roda testes da allowlist");
   console.log('  run "meta" [dir] [--authorize] [--apply] [--ai] [--model <modelo>]');
   console.log("                            assume o projeto: análise → plano → testes → edições → relatório");
-  console.log("  agents                    lista os 5 agentes da família NEXORA");
-  console.log('  run-agents "meta" [dir] [--authorize] [--apply] [--model <modelo>]');
-  console.log("                            fluxo completo: 3 workers + 2 supervisores (GitHub Copilot + Nemotron 3.5 Super VL Free)");
+  console.log("  agents                    lista todos os agentes da família NEXORA e escalas");
+  console.log('  run-agents "meta" [dir] [--scale 1-6] [--agents id1,id2] [--authorize] [--apply] [--model <modelo>]');
+  console.log("                            fluxo completo: escala de workers + 2 supervisores (GitHub Copilot + Nemotron 3.5 Super VL Free)");
+  console.log("                            quanto maior a escala, mais trabalho e mais resultados");
   console.log("  chat                      TUI interativa de programação");
   console.log("  variant                   mostra a variante (normal | opencode)");
   console.log(`\nprovedor: GitHub Copilot (exclusivo). Modelo padrão: ${DEFAULT_MODEL} (escolha/importar com --model ou OPENXORA_DEFAULT_MODEL).`);

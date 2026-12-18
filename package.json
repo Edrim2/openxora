@@ -1,6 +1,6 @@
 {
   "name": "openxora",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "OPENXORA — CLI + TUI de programação pesada da família NEXORA. Assume o projeto do usuário com autorização, allowlist e nada simulado.",
   "author": "Edrim2",
   "license": "MIT",
@@ -18,15 +18,24 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && vite build",
     "clean": "rm -rf dist tsconfig.tsbuildinfo",
     "typecheck": "tsc -b --pretty",
     "test": "npm run build && node --test tests/*.test.mjs",
     "start": "node dist/cli.js"
   },
-  "dependencies": {},
+  "dependencies": {
+    "@capacitor/android": "^6.2.4",
+    "@capacitor/core": "^6.2.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
   "devDependencies": {
+    "@capacitor/cli": "^6.2.4",
     "@types/node": "^24.0.0",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.7.0",
     "typescript": "~5.6.2"
   }
 }

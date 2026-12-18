@@ -21,33 +21,74 @@ A variante é escolhida no build/packaging (`variant.json`) ou pela variável `O
 - **chat** — TUI interativa de programação no terminal; `/run "objetivo"` dispara a automação dentro do chat.
 - **variant** — mostra a variante atual.
 
-## 🤖 5 agentes da família NEXORA
+## 🤖 Agentes da família NEXORA — escala de trabalho
 
-3 agentes de execução (workers) + 2 agentes de supervisão:
+13 agentes de execução (workers) + 2 agentes de supervisão.  
+Você escolhe quantos agentes ativar: **quanto mais agentes, mais trabalho o openxora faz e mais resultados entrega.**
 
-| Agente | Tipo | Responsabilidade |
+### Agentes de execução (workers)
+
+| Agente | Escala mínima | Responsabilidade |
 |---|---|---|
-| `code-writer` | execução | Escreve e altera código-fonte para atingir o objetivo. |
-| `debugger` | execução | Diagnostica falhas e propõe correções. |
-| `test-runner` | execução | Detecta e executa a suíte de testes. |
-| `supervisor-code` | supervisão | Revisa planos e edições antes de aplicar no disco (aprova/rejeita). |
-| `supervisor-security` | supervisão | Audita comandos e segredos; autoriza ou bloqueia a execução. |
+| `code-writer` | 1 | Escreve e altera código-fonte para atingir o objetivo. |
+| `debugger` | 1 | Diagnostica falhas e propõe correções. |
+| `test-runner` | 1 | Detecta e executa a suíte de testes. |
+| `frontend` | 2 | Interface, componentes, estilo e experiência do usuário. |
+| `backend` | 2 | APIs, servidores, rotas e lógica de negócio server-side. |
+| `database` | 3 | Schema, migrações, queries e otimização de dados. |
+| `devops` | 3 | CI/CD, deploy, Docker, Kubernetes e infraestrutura. |
+| `security` | 4 | Auditoria, vulnerabilidades, secrets e hardening. |
+| `performance` | 4 | Otimização, velocidade, bundle size e uso de recursos. |
+| `docs` | 5 | README, docs, comentários de código e guias. |
+| `refactor` | 5 | Limpar código, remover duplicação e melhorar manutenibilidade. |
+| `api` | 5 | Integração com APIs externas, clientes HTTP e webhooks. |
+| `mobile` | 6 | Aplicativos móveis, React Native, Flutter, Android/iOS. |
 
-Fluxo recomendado para assumir um projeto:
+### Agentes de supervisão (sempre ativos com `--authorize --apply`)
 
-```
-supervisor-code → code-writer → supervisor-security → debugger → test-runner
-```
+| Agente | Responsabilidade |
+|---|---|
+| `supervisor-code` | Revisa planos e edições antes de aplicar no disco (aprova/rejeita). |
+| `supervisor-security` | Audita comandos e segredos; autoriza ou bloqueia a execução. |
+
+### Escalas de trabalho
+
+| Escala | Workers ativos | O que entrega |
+|---|---|---|
+| 1 | 3 (code-writer, debugger, test-runner) | Básico: editar, depurar e testar |
+| 2 | 5 (+ frontend, backend) | Full-stack: frontend + backend |
+| 3 | 7 (+ database, devops) | Banco de dados + infraestrutura/CI-CD |
+| 4 | 9 (+ security, performance) | Segurança + otimização |
+| 5 | 12 (+ docs, refactor, api) | Documentação + refatoração + integração de API |
+| 6 | 13 (+ mobile) | Tudo, incluindo mobile |
 
 Use:
 
 ```bash
-openxora agents                                          # lista os 5 agentes
+openxora agents                                          # lista todos os agentes e escalas
+
+# escala 1 (padrão): 3 workers
 openxora run-agents "adicionar endpoint de healthcheck" . --authorize --apply
-openxora run-agents "refatorar pagamentos" . --model nemotron-3.5-super-vl-free --authorize --apply
+
+# escala 4: 9 workers (inclui security e performance)
+openxora run-agents "refatorar pagamentos" . --scale 4 --authorize --apply
+
+# escala máxima: 13 workers (todos)
+openxora run-agents "recriar o app móvel" . --scale 6 --authorize --apply
+
+# escolher agentes específicos
+openxora run-agents "melhorar o frontend" . --agents code-writer,frontend,docs --authorize --apply
+
+# escolher modelo de IA
+openxora run-agents "criar API" . --model nemotron-3.5-super-vl-free --scale 3 --authorize --apply
 ```
 
 Os supervisores são o último filtro antes de qualquer gravação em disco; nada é aplicado sem `--authorize` + `--apply`, e nada é simulado.
+
+## Provedor e modelo de IA
+
+- **Provedor:** GitHub Copilot (exclusivo para GitHub) — exporte `GITHUB_TOKEN` ou `GH_TOKEN`.
+- **Modelo padrão:** `nemotron-3.5-super-vl-free` (escolha/importe com `--model <modelo>` ou `OPENXORA_DEFAULT_MODEL`).
 
 ## Regras de segurança (mesma filosofia da NEXORA)
 
