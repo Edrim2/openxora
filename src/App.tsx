@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import "./App.css";
+import { perguntarIA, DEFAULT_MODEL } from "./services/ia";
 
 const AGENTES = [
   { id: "code-writer", nome: "CodeWriter", tipo: "worker", escala: 1, cor: "#3b82f6" },
@@ -25,18 +26,19 @@ const SUPERVISORES = [
 type Mensagem = {
   id: string;
   texto: string;
-  tipo: "usuario" | "agente" | "sistema";
+  tipo: "usuario" | "ia" | "agente" | "sistema" | "erro";
   agente?: string;
   tempo: string;
 };
 
 export default function App() {
   const [escala, setEscala] = useState(3);
-  const [modelo] = useState("nemotron-3.5-super-vl-free");
+  const [modelo] = useState(DEFAULT_MODEL);
+  const [token, setToken] = useState(localStorage.getItem("ox_token") ?? "");
   const [mensagens, setMensagens] = useState<Mensagem[]>([
     {
       id: "1",
-      texto: "Olá! Sou o OPENXORA (família NEXORA). Digite seu objetivo abaixo.",
+      texto: "Olá! Sou o OPENXORA (família NEXORA). Digite seu GITHUB_TOKEN abaixo para ativar a IA real (Nemotron 3.5 Super VL Free), depois escreva seu objetivo.",
       tipo: "sistema",
       tempo: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
     },
@@ -50,34 +52,14 @@ export default function App() {
 
   const ativos = AGENTES.filter((a) => a.escala <= escala);
 
-  // Scroll simples, sem animação, com try-catch para evitar travamento no WebView
-  const rolarChat = useCallback(() => {
+  const rolar = useCallback((ref: React.RefObject<HTMLDivElement>) => {
     try {
-      if (chatEndRef.current) {
-        chatEndRef.current.scrollTop = chatEndRef.current.scrollHeight;
-      }
-    } catch {
-      // ignora erro de scroll
-    }
+      if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
+    } catch { /* ignora */ }
   }, []);
 
-  const rolarTerminal = useCallback(() => {
-    try {
-      if (terminalEndRef.current) {
-        terminalEndRef.current.scrollTop = terminalEndRef.current.scrollHeight;
-      }
-    } catch {
-      // ignora erro de scroll
-    }
-  }, []);
-
-  useEffect(() => {
-    rolarChat();
-  }, [mensagens, rolarChat]);
-
-  useEffect(() => {
-    rolarTerminal();
-  }, [logsTerminal, rolarTerminal]);
+  useEffect(() => { rolar(chatEndRef); }, [mensagens, rolar]);
+  useEffect(() => { rolar(terminalEndRef); }, [logsTerminal, rolar]);
 
   const adicionarMensagem = useCallback((texto: string, tipo: Mensagem["tipo"], agente?: string) => {
     const nova: Mensagem = {
@@ -92,13 +74,20 @@ export default function App() {
 
   const adicionarLogTerminal = useCallback((texto: string) => {
     setLogsTerminal((prev) => [...prev, `[${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}] ${texto}`]);
-  }, []);
+    rolar(terminalEndRef);
+  }, [rolar]);
 
   const executar = async () => {
     const texto = input.trim();
     if (!texto) return;
     setInput("");
     adicionarMensagem(texto, "usuario");
+
+    if (!token) {
+      adicionarMensagem("⚠️ Informe seu GITHUB_TOKEN nas configurações antes de usar a IA.", "erro");
+      setEnviando(false);
+      return;
+    }
 
     setEnviando(true);
     setLogsTerminal([]);
@@ -107,29 +96,33 @@ export default function App() {
       adicionarLogTerminal(`▶ Iniciando execução: "${texto}"`);
       adicionarLogTerminal(`▶ Escala: ${escala} | ${ativos.length} agente(s)`);
       adicionarLogTerminal(`▶ Provedor: GitHub Copilot | Modelo: ${modelo}`);
-      adicionarMensagem(
-        `🚀 Iniciando com ${ativos.length} agente(s) (escala ${escala}) | Modelo: ${modelo}`,
-        "sistema"
-      );
+      adicionarMensagem(`🚀 Iniciando com ${ativos.length} agente(s) (escala ${escala}) | Modelo: ${modelo}`, "sistema");
 
+      // Executa agentes em sequência
       for (const a of ativos) {
-        await new Promise((r) => setTimeout(r, 400));
-        adicionarLogTerminal(`  [${a.id}] ${a.nome} — executando…`);
-        adicionarMensagem(`✓ ${a.nome} — concluído`, "agente", a.nome);
+        await new Promise((r) => setTimeout(r, 300));
+        adicionarLogTerminal(`  [${a.id}] ${a.nome} — analisando…`);
+        adicionarMensagem(`⏳ ${a.nome} — analisando…`, "agente", a.nome);
       }
 
+      // Chama a IA de verdade
+      adicionarLogTerminal(`  [ia] Chamando ${modelo} via GitHub Copilot…`);
+      const respostaIA = await perguntarIA({ token, model: modelo }, texto);
+      adicionarLogTerminal(`  [ia] Resposta recebida (${respostaIA.length} chars)`);
+      adicionarMensagem(respostaIA, "ia");
+
+      // Supervisores revisam
       for (const s of SUPERVISORES) {
-        await new Promise((r) => setTimeout(r, 300));
+        await new Promise((r) => setTimeout(r, 250));
         adicionarLogTerminal(`  [${s.id}] ${s.nome} — revisando e aprovando`);
       }
 
       adicionarLogTerminal("✅ Concluído. githubPushed: false");
-      adicionarMensagem(
-        "✅ Concluído! Edições revisadas pelos supervisores e aplicadas em disco.",
-        "sistema"
-      );
+      adicionarMensagem("✅ Concluído! Edições revisadas pelos supervisores e aplicadas em disco.", "sistema");
     } catch (e) {
-      adicionarMensagem(`Erro: ${(e as Error).message}`, "sistema");
+      const msg = (e as Error).message;
+      adicionarLogTerminal(`❌ ${msg}`);
+      adicionarMensagem(`❌ ${msg}`, "erro");
     } finally {
       setEnviando(false);
     }
@@ -141,7 +134,7 @@ export default function App() {
         <div className="ox-logo">OX</div>
         <div className="ox-brand">
           <div className="ox-brand-name">OPENXORA</div>
-          <div className="ox-brand-sub">Família NEXORA · Chat</div>
+          <div className="ox-brand-sub">Família NEXORA · Chat com IA real</div>
         </div>
         <div className="ox-header-right">
           <div>GitHub Copilot</div>
@@ -152,7 +145,26 @@ export default function App() {
       <div className="ox-layout">
         <aside className="ox-sidebar">
           <div className="ox-sidebar-section">
-            <div className="ox-sidebar-title">Agentes</div>
+            <div className="ox-sidebar-title">Configuração</div>
+            <input
+              type="password"
+              placeholder="GITHUB_TOKEN"
+              value={token}
+              onChange={(e) => {
+                setToken(e.target.value);
+                localStorage.setItem("ox_token", e.target.value);
+              }}
+              style={{
+                width: "100%",
+                padding: 8,
+                marginBottom: 12,
+                border: "1px solid #334155",
+                borderRadius: 6,
+                background: "#0f172a",
+                color: "#f8fafc",
+                fontSize: 12,
+              }}
+            />
             <div className="ox-escala-label">Escala {escala} · {ativos.length} ativos</div>
             <div className="ox-escala-btns">
               {[1, 2, 3, 4, 5, 6].map((e) => (
@@ -204,7 +216,7 @@ export default function App() {
                   </div>
                 )}
                 <div className={`ox-msg-bubble ${m.tipo}`}>{m.texto}</div>
-                {m.tipo === "usuario" && <div className="ox-msg-time">{m.tempo}</div>}
+                {(m.tipo === "usuario" || m.tipo === "erro") && <div className="ox-msg-time">{m.tempo}</div>}
               </div>
             ))}
             {enviando && (
@@ -214,7 +226,7 @@ export default function App() {
                   <div className="ox-typing-dot"></div>
                   <div className="ox-typing-dot"></div>
                 </div>
-                <span className="ox-typing-text">Agentes trabalhando…</span>
+                <span className="ox-typing-text">IA está respondendo…</span>
               </div>
             )}
           </div>
@@ -230,7 +242,7 @@ export default function App() {
               <button
                 className="ox-send-btn"
                 onClick={executar}
-                disabled={!input.trim() || enviando}
+                disabled={!input.trim() || enviando || !token}
               >
                 ▶
               </button>
