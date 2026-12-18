@@ -18,7 +18,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -b && vite build",
+    "build": "tsc && vite build",
     "clean": "rm -rf dist tsconfig.tsbuildinfo",
     "typecheck": "tsc -b --pretty",
     "test": "npm run build && node --test tests/*.test.mjs",
