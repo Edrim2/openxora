@@ -1,6 +1,6 @@
 {
   "name": "openxora",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "OPENXORA — CLI + TUI de programação pesada da família NEXORA. Assume o projeto do usuário com autorização, allowlist e nada simulado.",
   "author": "Edrim2",
   "license": "MIT",

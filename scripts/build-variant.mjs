@@ -7,7 +7,7 @@
  * Gera: release/openxora-1.0.0-<variante>.tar.gz
  * Conteúdo do tarball: dist/, variant.json, README.md, LICENSE, package.json
  */
-import { writeFileSync, rmSync, mkdirSync } from "node:fs";
+import { writeFileSync, rmSync, mkdirSync, readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import path from "node:path";
 
@@ -18,6 +18,8 @@ if (!["normal", "opencode"].includes(variant)) {
 }
 
 const root = process.cwd();
+const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
+const version = pkg.version;
 
 // 1. grava variant.json (lido pelo dist/identity.ts em tempo de execução)
 writeFileSync(
@@ -27,7 +29,7 @@ writeFileSync(
 );
 
 // 2. compila TypeScript
-console.log(`[build-variant] compilando (variante: ${variant})…`);
+console.log(`[build-variant] compilando (variante: ${variant}, versão: ${version})…`);
 execSync("npx tsc -b", { stdio: "inherit", cwd: root });
 
 // 3. monta o pacote da variante
@@ -40,7 +42,7 @@ for (const entry of ["dist", "variant.json", "README.md", "LICENSE", "package.js
 }
 
 // 4. tarball
-const tarball = path.join(root, `release/openxora-1.0.0-${variant}.tar.gz`);
+const tarball = path.join(root, `release/openxora-${version}-${variant}.tar.gz`);
 rmSync(tarball, { force: true });
 execSync(
   `tar czf ${tarball} -C ${pkgDir} dist variant.json README.md LICENSE package.json`,

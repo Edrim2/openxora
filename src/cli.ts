@@ -6,10 +6,13 @@
  *   openxora analyze [dir]           mapa do projeto (com redação de segredos)
  *   openxora plan "meta" [dir] [--ai] plano heurístico (refinado com IA se --ai)
  *   openxora test [dir] [--authorize] roda testes da allowlist
- *   openxora run "meta" [dir] [--authorize] [--apply]
+ *   openxora run "meta" [dir] [--authorize] [--apply] [--ai]
  *                                    assume o projeto: análise → plano → testes →
  *                                    (opcional IA) propõe e aplica edições → relatório
  *   openxora chat                    TUI interativa de programação
+ *   openxora agents                  lista os 5 agentes da família NEXORA
+ *   openxora run-agents "meta" [dir] [--authorize] [--apply] [--model X]
+ *                                    fluxo completo dos 5 agentes (3 workers + 2 supervisores)
  *   openxora variant                 mostra a variante atual
  *   openxora --version | -v
  */
@@ -17,11 +20,12 @@ import { IDENTITY, type Variant } from "./identity.js";
 import { analyzeRepo } from "./core/analyzer.js";
 import { buildPlan } from "./core/planner.js";
 import { runCommand, isAllowed } from "./core/runner.js";
-import { pickEngine, providerStatuses, SYSTEM_PROMPT } from "./core/providers.js";
+import { pickEngine, providerStatuses, SYSTEM_PROMPT, DEFAULT_MODEL } from "./core/providers.js";
 import { ProjectMemory } from "./core/memory.js";
 import { diffText, applyDiff } from "./core/patch.js";
 import { redact } from "./core/secrets.js";
 import { chatTui } from "./tui/tui.js";
+import { agentById, ALL_AGENTS, type OpenXoraAgent, type AgentContext } from "./agents/index.js";
 import path from "node:path";
 import { promises as fs } from "node:fs";
 
@@ -73,9 +77,11 @@ async function analyze(argv: string[]): Promise<void> {
 async function planCmd(argv: string[]): Promise<void> {
   const goalI = argv.findIndex((a) => a === "--ai");
   const ai = goalI >= 0;
-  const args = ai ? argv.filter((a) => a !== "--ai") : argv;
+  const modelI = argv.indexOf("--model");
+  const model = modelI >= 0 ? argv[modelI + 1] : undefined;
+  const args = argv.filter((a, i) => a !== "--ai" && a !== "--model" && i !== modelI + 1);
   if (args.length === 0) {
-    console.error("uso: openxora plan \"objetivo\" [dir] [--ai]");
+    console.error("uso: openxora plan \"objetivo\" [dir] [--ai] [--model <modelo>]");
     process.exit(1);
   }
   const goal = args[0]!;
@@ -94,7 +100,7 @@ async function planCmd(argv: string[]): Promise<void> {
   }
 
   if (engine) {
-    const refined = await refinePlanWithAI(plan, engine, analysis);
+    const refined = await refinePlanWithAI(plan, engine, analysis, model);
     Object.assign(plan, refined);
   }
 
@@ -117,6 +123,7 @@ async function refinePlanWithAI(
   plan: any,
   engine: any,
   analysis: any,
+  model?: string,
 ): Promise<Partial<typeof plan>> {
   const prompt = [
     "Você é o planner do OPENXORA. Reescreva este plano em no máximo 6 passos objetivos.",
@@ -126,10 +133,10 @@ async function refinePlanWithAI(
     `Passos atuais: ${JSON.stringify(plan.steps.map((s: any) => ({ title: s.title, detail: s.detail })))}`,
   ].join("\n");
   try {
-    const raw = await engine.generate([{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: prompt }], {
-      maxTokens: 1500,
-      temperature: 0.2,
-    });
+    const raw = await engine.generate(
+      [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: prompt }],
+      { maxTokens: 1500, temperature: 0.2, model },
+    );
     const parsed = JSON.parse(raw) as { strategy?: string; steps?: Array<{ title?: string; detail?: string }> };
     const steps = parsed.steps;
     if (!Array.isArray(steps) || steps.length === 0) throw new Error("steps vazio");
@@ -170,9 +177,11 @@ export async function runCmd(argv: string[]): Promise<void> {
   const authorized = argv.includes("--authorize");
   const apply = argv.includes("--apply");
   const ai = argv.includes("--ai");
-  const clean = argv.filter((a) => a !== "--authorize" && a !== "--apply" && a !== "--ai");
+  const modelI = argv.indexOf("--model");
+  const model = modelI >= 0 ? argv[modelI + 1] : undefined;
+  const clean = argv.filter((a, i) => a !== "--authorize" && a !== "--apply" && a !== "--ai" && a !== "--model" && i !== modelI + 1);
   if (clean.length === 0) {
-    console.error('uso: openxora run "objetivo" [dir] [--authorize] [--apply] [--ai]');
+    console.error('uso: openxora run "objetivo" [dir] [--authorize] [--apply] [--ai] [--model <modelo>]');
     process.exit(1);
   }
   const goal = clean[0]!;
@@ -197,11 +206,11 @@ export async function runCmd(argv: string[]): Promise<void> {
     }
   }
   if (engine) {
-    const refined = await refinePlanWithAI(plan, engine, analysis);
+    const refined = await refinePlanWithAI(plan, engine, analysis, model);
     plan.strategy = refined.strategy ?? plan.strategy;
     plan.steps = refined.steps ?? plan.steps;
     plan.refinedByAI = refined.refinedByAI ?? false;
-    log(`plano refinado: ${plan.refinedByAI ? "por IA" : "heurístico mantido"}`);
+    log(`plano refinado: ${plan.refinedByAI ? "por IA" : "heurístico mantido"} | modelo: ${model ?? DEFAULT_MODEL}`);
   }
 
   // 1) testes de baseline (autorizados)
@@ -310,6 +319,87 @@ async function variantCmd(): Promise<void> {
   console.log(`tagline: ${IDENTITY.tagline}`);
 }
 
+async function agentsCmd(): Promise<void> {
+  console.log(`=== ${IDENTITY.name} · agentes (família ${IDENTITY.family}) ===`);
+  console.log(`provedor padrão: GitHub Copilot | modelo padrão: ${DEFAULT_MODEL}\n`);
+  for (const a of ALL_AGENTS) {
+    const badge = a.kind === "supervisor" ? "👁️  supervisão" : "⚙️  execução";
+    console.log(`  ${a.id.padEnd(22)} ${a.name.padEnd(22)} ${badge}`);
+    console.log(`                      ${a.description}`);
+  }
+  console.log("\nfluxo recomendado: supervisor-code → code-writer → supervisor-security → debugger → test-runner");
+  console.log("use: openxora run-agents \"objetivo\" [dir] [--authorize] [--apply] [--model <modelo>]\n");
+}
+
+async function runAgentsCmd(argv: string[]): Promise<void> {
+  const authorized = argv.includes("--authorize");
+  const apply = argv.includes("--apply");
+  const modelI = argv.indexOf("--model");
+  const model = modelI >= 0 ? argv[modelI + 1] : undefined;
+  const clean = argv.filter((a, i) => a !== "--authorize" && a !== "--apply" && a !== "--model" && i !== modelI - 0 && i !== modelI + 1);
+  if (clean.length === 0) {
+    console.error('uso: openxora run-agents "objetivo" [dir] [--authorize] [--apply] [--model <modelo>]');
+    process.exit(1);
+  }
+  const goal = clean[0]!;
+  const root = clean[1] ?? process.cwd();
+
+  const memory = await ProjectMemory.open(root);
+  const analysis = await analyzeRepo(root);
+  const notes: string[] = [];
+  const log = (m: string) => notes.push(m);
+
+  log(`início: "${redact(goal)}" em ${root} | modelo: ${model ?? DEFAULT_MODEL} | provedor: GitHub Copilot`);
+  log(`análise: ${analysis.totalFiles} arquivos, ${analysis.languages.length} linguagens`);
+
+  // Ordem: supervisor-code (revisa plano) → code-writer → supervisor-security → debugger → test-runner
+  const order = ["supervisor-code", "code-writer", "supervisor-security", "debugger", "test-runner"];
+
+  let ctx: AgentContext = {
+    root,
+    goal,
+    authorized,
+    apply,
+    runTests: authorized,
+    model,
+  };
+
+  for (const id of order) {
+    const AgentCls = agentById(id);
+    if (!AgentCls) {
+      log(`agente não encontrado: ${id}`);
+      continue;
+    }
+    const agent = new AgentCls();
+    log(`executando ${agent.name} (${agent.kind})...`);
+    try {
+      const res = await agent.execute(ctx);
+      log(`${agent.name}: ${res.status} — ${res.summary}`);
+      for (const d of res.details) log(`  ${d}`);
+      if (res.proposedEdits) {
+        log(`  edições propostas: ${res.proposedEdits.length}`);
+      }
+      if (res.suggestedCommands) {
+        log(`  comandos sugeridos: ${res.suggestedCommands.join(", ")}`);
+      }
+      // Passa sugestões adiante no contexto para os supervisores auditar
+      if (res.suggestedCommands) ctx.suggestedCommands = res.suggestedCommands;
+      if (res.status === "blocked" && agent.kind === "supervisor") {
+        log(`supervisor ${agent.id} bloqueou o fluxo; interrompendo.`);
+        break;
+      }
+    } catch (e) {
+      log(`${agent.name}: erro — ${(e as Error).message}`);
+    }
+  }
+
+  await memory.append("run-agents", JSON.stringify({ goal: redact(goal), root, model: model ?? DEFAULT_MODEL, notes }));
+
+  console.log(`\n=== ${IDENTITY.name} · run-agents concluído ===`);
+  for (const n of notes) console.log(`• ${n}`);
+  console.log("\nrelatório em .openxora/memory.json (nunca com segredos).");
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   if (args.length === 0 || args.includes("--help") || args.includes("-h")) {
@@ -344,6 +434,12 @@ async function main(): Promise<void> {
       case "variant":
         await variantCmd();
         break;
+      case "agents":
+        await agentsCmd();
+        break;
+      case "run-agents":
+        await runAgentsCmd(rest);
+        break;
       default:
         console.error(`comando desconhecido: ${cmd}`);
         printHelp();
@@ -363,10 +459,14 @@ function printHelp(): void {
   console.log("  analyze [dir]             mapa do projeto (segredos redigidos)");
   console.log('  plan "meta" [dir] [--ai]  plano de execução (heurístico ou refinado por IA)');
   console.log("  test [dir] [--authorize]  roda testes da allowlist");
-  console.log('  run "meta" [dir] [--authorize] [--apply] [--ai]');
+  console.log('  run "meta" [dir] [--authorize] [--apply] [--ai] [--model <modelo>]');
   console.log("                            assume o projeto: análise → plano → testes → edições → relatório");
+  console.log("  agents                    lista os 5 agentes da família NEXORA");
+  console.log('  run-agents "meta" [dir] [--authorize] [--apply] [--model <modelo>]');
+  console.log("                            fluxo completo: 3 workers + 2 supervisores (GitHub Copilot + Nemotron 3.5 Super VL Free)");
   console.log("  chat                      TUI interativa de programação");
   console.log("  variant                   mostra a variante (normal | opencode)");
+  console.log(`\nprovedor: GitHub Copilot (exclusivo). Modelo padrão: ${DEFAULT_MODEL} (escolha/importar com --model ou OPENXORA_DEFAULT_MODEL).`);
   console.log("\nregras: nada executa sem --authorize; allowlist somente; nada é simulado;\nsegredos nunca são gravados nem enviados.\n");
 }
 

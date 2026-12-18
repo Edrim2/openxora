@@ -8,7 +8,7 @@ import { redact } from "./secrets.js";
 
 export interface MemoryEntry {
   at: string;
-  kind: "plan" | "run" | "note" | "chat";
+  kind: "plan" | "run" | "run-agents" | "note" | "chat";
   text: string;
 }
 
