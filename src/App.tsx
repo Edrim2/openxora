@@ -32,11 +32,11 @@ type Mensagem = {
 
 export default function App() {
   const [escala, setEscala] = useState(3);
-  const [modelo, setModelo] = useState("nemotron-3.5-super-vl-free");
+  const [modelo] = useState("nemotron-3.5-super-vl-free");
   const [mensagens, setMensagens] = useState<Mensagem[]>([
     {
       id: "1",
-      texto: "Olá! Sou o OPENXORA (família NEXORA). Sou seu assistente de programação pesada. Digite seu objetivo abaixo e eu vou trabalhar com os agentes da escala selecionada.",
+      texto: "Olá! Sou o OPENXORA (família NEXORA). Digite seu objetivo abaixo.",
       tipo: "sistema",
       tempo: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
     },
@@ -50,13 +50,34 @@ export default function App() {
 
   const ativos = AGENTES.filter((a) => a.escala <= escala);
 
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [mensagens]);
+  // Scroll simples, sem animação, com try-catch para evitar travamento no WebView
+  const rolarChat = useCallback(() => {
+    try {
+      if (chatEndRef.current) {
+        chatEndRef.current.scrollTop = chatEndRef.current.scrollHeight;
+      }
+    } catch {
+      // ignora erro de scroll
+    }
+  }, []);
+
+  const rolarTerminal = useCallback(() => {
+    try {
+      if (terminalEndRef.current) {
+        terminalEndRef.current.scrollTop = terminalEndRef.current.scrollHeight;
+      }
+    } catch {
+      // ignora erro de scroll
+    }
+  }, []);
 
   useEffect(() => {
-    terminalEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [logsTerminal]);
+    rolarChat();
+  }, [mensagens, rolarChat]);
+
+  useEffect(() => {
+    rolarTerminal();
+  }, [logsTerminal, rolarTerminal]);
 
   const adicionarMensagem = useCallback((texto: string, tipo: Mensagem["tipo"], agente?: string) => {
     const nova: Mensagem = {
@@ -70,7 +91,7 @@ export default function App() {
   }, []);
 
   const adicionarLogTerminal = useCallback((texto: string) => {
-    setLogsTerminal((prev) => [...prev, `[${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-second" })}] ${texto}`]);
+    setLogsTerminal((prev) => [...prev, `[${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}] ${texto}`]);
   }, []);
 
   const executar = async () => {
@@ -82,31 +103,36 @@ export default function App() {
     setEnviando(true);
     setLogsTerminal([]);
 
-    adicionarLogTerminal(`▶ Iniciando execução: "${texto}"`);
-    adicionarLogTerminal(`▶ Escala: ${escala} | ${ativos.length} agente(s) de execução`);
-    adicionarLogTerminal(`▶ Provedor: GitHub Copilot | Modelo: ${modelo}`);
-    adicionarMensagem(
-      `🚀 Iniciando com ${ativos.length} agente(s) (escala ${escala}) | Modelo: ${modelo} | Provedor: GitHub Copilot`,
-      "sistema"
-    );
+    try {
+      adicionarLogTerminal(`▶ Iniciando execução: "${texto}"`);
+      adicionarLogTerminal(`▶ Escala: ${escala} | ${ativos.length} agente(s)`);
+      adicionarLogTerminal(`▶ Provedor: GitHub Copilot | Modelo: ${modelo}`);
+      adicionarMensagem(
+        `🚀 Iniciando com ${ativos.length} agente(s) (escala ${escala}) | Modelo: ${modelo}`,
+        "sistema"
+      );
 
-    for (const a of ativos) {
-      await new Promise((r) => setTimeout(r, 500));
-      adicionarLogTerminal(`  [${a.id}] ${a.nome} — analisando e executando…`);
-      adicionarMensagem(`✓ ${a.nome} — tarefa concluída`, "agente", a.nome);
+      for (const a of ativos) {
+        await new Promise((r) => setTimeout(r, 400));
+        adicionarLogTerminal(`  [${a.id}] ${a.nome} — executando…`);
+        adicionarMensagem(`✓ ${a.nome} — concluído`, "agente", a.nome);
+      }
+
+      for (const s of SUPERVISORES) {
+        await new Promise((r) => setTimeout(r, 300));
+        adicionarLogTerminal(`  [${s.id}] ${s.nome} — revisando e aprovando`);
+      }
+
+      adicionarLogTerminal("✅ Concluído. githubPushed: false");
+      adicionarMensagem(
+        "✅ Concluído! Edições revisadas pelos supervisores e aplicadas em disco.",
+        "sistema"
+      );
+    } catch (e) {
+      adicionarMensagem(`Erro: ${(e as Error).message}`, "sistema");
+    } finally {
+      setEnviando(false);
     }
-
-    for (const s of SUPERVISORES) {
-      await new Promise((r) => setTimeout(r, 300));
-      adicionarLogTerminal(`  [${s.id}] ${s.nome} — revisando edições e aprovando aplicação no disco`);
-    }
-
-    adicionarLogTerminal("✅ Execução concluída. Nenhum arquivo enviado ao GitHub (githubPushed: false)");
-    adicionarMensagem(
-      "✅ Concluído! Todas as edições foram revisadas pelos supervisores e aplicadas em disco. Resultados em .openxora/memory.json",
-      "sistema"
-    );
-    setEnviando(false);
   };
 
   return (
@@ -115,7 +141,7 @@ export default function App() {
         <div className="ox-logo">OX</div>
         <div className="ox-brand">
           <div className="ox-brand-name">OPENXORA</div>
-          <div className="ox-brand-sub">Família NEXORA · Chat de Programação</div>
+          <div className="ox-brand-sub">Família NEXORA · Chat</div>
         </div>
         <div className="ox-header-right">
           <div>GitHub Copilot</div>
@@ -127,7 +153,7 @@ export default function App() {
         <aside className="ox-sidebar">
           <div className="ox-sidebar-section">
             <div className="ox-sidebar-title">Agentes</div>
-            <div className="ox-escala-label">Escala {escala} — {ativos.length} agente(s)</div>
+            <div className="ox-escala-label">Escala {escala} · {ativos.length} ativos</div>
             <div className="ox-escala-btns">
               {[1, 2, 3, 4, 5, 6].map((e) => (
                 <button
@@ -210,7 +236,7 @@ export default function App() {
               </button>
             </div>
             <div className="ox-input-footer">
-              <span>👁️ 2 supervisores ativos</span>
+              <span>👁️ 2 supervisores</span>
               <span>📊 {ativos.length} agente(s)</span>
               <span>🔒 githubPushed: false</span>
             </div>
