@@ -48,7 +48,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: openxora-${{ matrix.variant }}
-          path: release/openxora-1.0.0-${{ matrix.variant }}.tar.gz
+          path: release/*.tar.gz
 
   release:
     name: Criar release no GitHub
@@ -58,10 +58,17 @@ jobs:
       - name: Checkout (contexto do repositório para o gh)
         uses: actions/checkout@v4
 
-      - name: Baixar artefatos
+      - name: Baixar artefatos (normal)
         uses: actions/download-artifact@v4
         with:
-          path: artifacts
+          name: openxora-normal
+          path: artifacts/normal
+
+      - name: Baixar artefatos (opencode)
+        uses: actions/download-artifact@v4
+        with:
+          name: openxora-opencode
+          path: artifacts/opencode
 
       - name: Criar/atualizar release e anexar variantes
         env:
@@ -72,7 +79,8 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --title "openxora $TAG" --generate-notes
           fi
-          for f in artifacts/*/*.tar.gz; do
+          shopt -s nullglob
+          for f in artifacts/normal/*.tar.gz artifacts/opencode/*.tar.gz; do
             echo "anexando $f"
             gh release upload "$TAG" "$f" --clobber
           done
