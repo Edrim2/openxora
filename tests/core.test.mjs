@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { analyzeRepo } from "../dist/core/analyzer.js";
-import { redact, findSecretLabels } from "../dist/core/secrets.js";
-import { buildPlan } from "../dist/core/planner.js";
-import { runCommand, isAllowed } from "../dist/core/runner.js";
-import { diffText, applyDiff } from "../dist/core/patch.js";
-import { VARIANT } from "../dist/identity.js";
+import { analyzeRepo } from "../src/core/analyzer.ts";
+import { redact, findSecretLabels } from "../src/core/secrets.ts";
+import { buildPlan } from "../src/core/planner.ts";
+import { runCommand, isAllowed } from "../src/core/runner.ts";
+import { diffText, applyDiff } from "../src/core/patch.ts";
+import { VARIANT } from "../src/identity.ts";
 
 const tmp = await import("node:fs/promises");
 const os = await import("node:os");
