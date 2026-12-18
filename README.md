@@ -169,6 +169,17 @@ Publicadas no GitHub: `Edrim2/openxora` — cada release traz dois artefatos:
 
 Cada tarball contém `dist/`, `variant.json`, `README.md` e `LICENSE`, pronto para descompactar e rodar com Node 20+.
 
+## 📱 Android
+
+- minSdk 31 (Android 12+)
+- Arquitetura: arm64-v8a
+- Build via Capacitor + Gradle no GitHub Actions
+- `android:hardwareAccelerated="true"` para evitar tela branca no WebView
+- Scroll defensivo com try-catch no chat e terminal
+- Sem animações CSS pesadas que travam o WebView do Android
+
+> Se a tela ficar branca ao digitar, feche o app completamente e reabra. O ícone custom está em `src/assets/openxora-icon.svg` (SVG) — para gerar o PNG do launcher, converta o SVG ou use Android Studio → Image Asset Studio.
+
 ## Identidade
 
 - Nome: OPENXORA
