@@ -1,0 +1,75 @@
+name: Build e release OPENXORA
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "tag da release (ex: v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build variante ${{ matrix.variant }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        variant: ["normal", "opencode"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Testes
+        run: npm test
+
+      - name: Empacotar variante
+        run: node scripts/build-variant.mjs ${{ matrix.variant }}
+
+      - name: Enviar artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: openxora-${{ matrix.variant }}
+          path: release/openxora-1.0.0-${{ matrix.variant }}.tar.gz
+
+  release:
+    name: Criar release no GitHub
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar artefatos
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Criar/atualizar release e anexar variantes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME:-${{ github.event.inputs.tag || 'v1.0.0' }}}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "openxora $TAG" --generate-notes
+          fi
+          for f in artifacts/*/*.tar.gz; do
+            echo "anexando $f"
+            gh release upload "$TAG" "$f" --clobber
+          done
+          echo "release pronta: https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"

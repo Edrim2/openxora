@@ -1,0 +1,32 @@
+{
+  "name": "openxora",
+  "version": "1.0.0",
+  "description": "OPENXORA — CLI + TUI de programação pesada da família NEXORA. Assume o projeto do usuário com autorização, allowlist e nada simulado.",
+  "author": "Edrim2",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "openxora": "dist/cli.js",
+    "ox": "dist/cli.js"
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "typecheck": "tsc -b --pretty",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "start": "node dist/cli.js"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~5.6.2"
+  }
+}

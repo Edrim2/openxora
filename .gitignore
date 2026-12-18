@@ -1,0 +1,10 @@
+node_modules/
+dist/
+tsconfig.tsbuildinfo
+.env
+.env.local
+*.log
+.openxora/memory.json
+.coverage
+.turbo
+release/
