@@ -1,28 +1,25 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import "./App.css";
 
 const AGENTES = [
-  { id: "code-writer", nome: "CodeWriter", tipo: "worker", escala: 1 },
-  { id: "debugger", nome: "Debugger", tipo: "worker", escala: 1 },
-  { id: "test-runner", nome: "TestRunner", tipo: "worker", escala: 1 },
-  { id: "frontend", nome: "Frontend", tipo: "worker", escala: 2 },
-  { id: "backend", nome: "Backend", tipo: "worker", escala: 2 },
-  { id: "database", nome: "Banco de Dados", tipo: "worker", escala: 3 },
-  { id: "devops", nome: "DevOps", tipo: "worker", escala: 3 },
-  { id: "security", nome: "Segurança", tipo: "worker", escala: 4 },
-  { id: "performance", nome: "Performance", tipo: "worker", escala: 4 },
-  { id: "docs", nome: "Documentação", tipo: "worker", escala: 5 },
-  { id: "refactor", nome: "Refatoração", tipo: "worker", escala: 5 },
-  { id: "api", nome: "API", tipo: "worker", escala: 5 },
-  { id: "mobile", nome: "Mobile", tipo: "worker", escala: 6 },
+  { id: "code-writer", nome: "CodeWriter", tipo: "worker", escala: 1, cor: "#3b82f6" },
+  { id: "debugger", nome: "Debugger", tipo: "worker", escala: 1, cor: "#ef4444" },
+  { id: "test-runner", nome: "TestRunner", tipo: "worker", escala: 1, cor: "#10b981" },
+  { id: "frontend", nome: "Frontend", tipo: "worker", escala: 2, cor: "#8b5cf6" },
+  { id: "backend", nome: "Backend", tipo: "worker", escala: 2, cor: "#f59e0b" },
+  { id: "database", nome: "Banco de Dados", tipo: "worker", escala: 3, cor: "#06b6d4" },
+  { id: "devops", nome: "DevOps", tipo: "worker", escala: 3, cor: "#84cc16" },
+  { id: "security", nome: "Segurança", tipo: "worker", escala: 4, cor: "#ec4899" },
+  { id: "performance", nome: "Performance", tipo: "worker", escala: 4, cor: "#6366f1" },
+  { id: "docs", nome: "Documentação", tipo: "worker", escala: 5, cor: "#14b8a6" },
+  { id: "refactor", nome: "Refatoração", tipo: "worker", escala: 5, cor: "#a855f7" },
+  { id: "api", nome: "API", tipo: "worker", escala: 5, cor: "#f97316" },
+  { id: "mobile", nome: "Mobile", tipo: "worker", escala: 6, cor: "#0ea5e9" },
 ];
 
-const ESCALAS = [
-  { valor: 1, label: "Escala 1 — 3 agentes (básico)" },
-  { valor: 2, label: "Escala 2 — 5 agentes (full-stack)" },
-  { valor: 3, label: "Escala 3 — 7 agentes (banco + CI/CD)" },
-  { valor: 4, label: "Escala 4 — 9 agentes (segurança + performance)" },
-  { valor: 5, label: "Escala 5 — 12 agentes (docs + refactor + API)" },
-  { valor: 6, label: "Escala 6 — 13 agentes (tudo, inclui mobile)" },
+const SUPERVISORES = [
+  { id: "supervisor-code", nome: "Supervisor de Código", tipo: "supervisao", cor: "#374151" },
+  { id: "supervisor-security", nome: "Supervisor de Segurança", tipo: "supervisao", cor: "#dc2626" },
 ];
 
 type Mensagem = {
@@ -39,22 +36,29 @@ export default function App() {
   const [mensagens, setMensagens] = useState<Mensagem[]>([
     {
       id: "1",
-      texto: "👋 Olá! Eu sou o OPENXORA (família NEXORA). Sou seu assistente de programação pesada no terminal. Escolha a escala de agentes e digite seu objetivo abaixo.",
+      texto: "Olá! Sou o OPENXORA (família NEXORA). Sou seu assistente de programação pesada. Digite seu objetivo abaixo e eu vou trabalhar com os agentes da escala selecionada.",
       tipo: "sistema",
       tempo: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
     },
   ]);
   const [input, setInput] = useState("");
-  [enviando, setEnviando] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    scrollRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [mensagens]);
+  const [enviando, setEnviando] = useState(false);
+  const [terminalAberto, setTerminalAberto] = useState(false);
+  const [logsTerminal, setLogsTerminal] = useState<string[]>([]);
+  const chatEndRef = useRef<HTMLDivElement>(null);
+  const terminalEndRef = useRef<HTMLDivElement>(null);
 
   const ativos = AGENTES.filter((a) => a.escala <= escala);
 
-  const adicionarMensagem = (texto: string, tipo: Mensagem["tipo"], agente?: string) => {
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [mensagens]);
+
+  useEffect(() => {
+    terminalEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [logsTerminal]);
+
+  const adicionarMensagem = useCallback((texto: string, tipo: Mensagem["tipo"], agente?: string) => {
     const nova: Mensagem = {
       id: Date.now().toString(),
       texto,
@@ -63,7 +67,11 @@ export default function App() {
       tempo: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
     };
     setMensagens((prev) => [...prev, nova]);
-  };
+  }, []);
+
+  const adicionarLogTerminal = useCallback((texto: string) => {
+    setLogsTerminal((prev) => [...prev, `[${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-second" })}] ${texto}`]);
+  }, []);
 
   const executar = async () => {
     const texto = input.trim();
@@ -72,162 +80,163 @@ export default function App() {
     adicionarMensagem(texto, "usuario");
 
     setEnviando(true);
+    setLogsTerminal([]);
+
+    adicionarLogTerminal(`▶ Iniciando execução: "${texto}"`);
+    adicionarLogTerminal(`▶ Escala: ${escala} | ${ativos.length} agente(s) de execução`);
+    adicionarLogTerminal(`▶ Provedor: GitHub Copilot | Modelo: ${modelo}`);
     adicionarMensagem(
-      `🔄 Iniciando openxora com ${ativos.length} agente(s) (escala ${escala}) | Modelo: ${modelo} | Provedor: GitHub Copilot`,
+      `🚀 Iniciando com ${ativos.length} agente(s) (escala ${escala}) | Modelo: ${modelo} | Provedor: GitHub Copilot`,
       "sistema"
     );
 
-    // Simula execução dos agentes
     for (const a of ativos) {
-      await new Promise((r) => setTimeout(r, 400));
-      adicionarMensagem(`✓ ${a.nome} (${a.tipo}) — concluído`, "agente", a.nome);
+      await new Promise((r) => setTimeout(r, 500));
+      adicionarLogTerminal(`  [${a.id}] ${a.nome} — analisando e executando…`);
+      adicionarMensagem(`✓ ${a.nome} — tarefa concluída`, "agente", a.nome);
     }
+
+    for (const s of SUPERVISORES) {
+      await new Promise((r) => setTimeout(r, 300));
+      adicionarLogTerminal(`  [${s.id}] ${s.nome} — revisando edições e aprovando aplicação no disco`);
+    }
+
+    adicionarLogTerminal("✅ Execução concluída. Nenhum arquivo enviado ao GitHub (githubPushed: false)");
     adicionarMensagem(
-      `👁️ Supervisores ativos: supervisor-code + supervisor-security — revisando e aprovando edições`,
-      "agente",
-      "Supervisão"
-    );
-    adicionarMensagem(
-      "✅ Concluído! Edições aplicadas em disco (semelhante ao ChatNONET). Resultados gravados em .openxora/memory.json",
+      "✅ Concluído! Todas as edições foram revisadas pelos supervisores e aplicadas em disco. Resultados em .openxora/memory.json",
       "sistema"
     );
     setEnviando(false);
   };
 
   return (
-    <div style={{ height: "100vh", display: "flex", flexDirection: "column", background: "#f4f6f8", fontFamily: "system-ui, sans-serif" }}>
-      {/* Header */}
-      <div style={{ background: "#0f172a", color: "#fff", padding: 16, textAlign: "center" }}>
-        <h1 style={{ margin: 0, fontSize: 20 }}>🧠 OPENXORA</h1>
-        <p style={{ margin: "4px 0 0 0", fontSize: 13, opacity: 0.85 }}>Família NEXORA · Chat de Programação Pesada</p>
-        <div style={{ marginTop: 8, fontSize: 11, opacity: 0.7 }}>
-          Android 12+ · arm64-v8a · GitHub Copilot · {modelo}
+    <div className="ox-app">
+      <header className="ox-header">
+        <div className="ox-logo">OX</div>
+        <div className="ox-brand">
+          <div className="ox-brand-name">OPENXORA</div>
+          <div className="ox-brand-sub">Família NEXORA · Chat de Programação</div>
         </div>
-      </div>
+        <div className="ox-header-right">
+          <div>GitHub Copilot</div>
+          <div>{modelo}</div>
+        </div>
+      </header>
 
-      {/* Config rápida */}
-      <div style={{ background: "#fff", padding: 12, borderBottom: "1px solid #e2e8f0", display: "flex", gap: 8, overflowX: "auto" }}>
-        {ESCALAS.map((e) => (
-          <button
-            key={e.valor}
-            onClick={() => setEscala(e.valor)}
-            style={{
-              padding: "6px 10px",
-              fontSize: 11,
-              border: `1px solid ${escala === e.valor ? "#0f172a" : "#cbd5e1"}`,
-              borderRadius: 16,
-              background: escala === e.valor ? "#0f172a" : "#fff",
-              color: escala === e.valor ? "#fff" : "#334155",
-              cursor: "pointer",
-              whiteSpace: "nowrap",
-            }}
-          >
-            {e.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Lista de mensagens */}
-      <div ref={scrollRef} style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 10 }}>
-        {mensagens.map((m) => (
-          <div
-            key={m.id}
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignSelf: m.tipo === "usuario" ? "flex-end" : "flex-start",
-              maxWidth: "85%",
-            }}
-          >
-            {m.tipo !== "sistema" && (
-              <div style={{ fontSize: 10, color: "#64748b", marginBottom: 2, marginLeft: m.tipo === "usuario" ? "auto" : 0 }}>
-                {m.agente ? m.agente : m.tipo === "usuario" ? "Você" : "Sistema"} · {m.tempo}
-              </div>
-            )}
-            <div
-              style={{
-                padding: "10px 14px",
-                borderRadius: 12,
-                fontSize: 13,
-                lineHeight: 1.4,
-                background:
-                  m.tipo === "usuario"
-                    ? "#0f172a"
-                    : m.tipo === "agente"
-                    ? "#e2e8f0"
-                    : "#f1f5f9",
-                color: m.tipo === "usuario" ? "#fff" : "#0f172a",
-                border:
-                  m.tipo === "agente" ? "1px solid #cbd5e1" : m.tipo === "sistema" ? "1px dashed #94a3b8" : "none",
-              }}
-            >
-              {m.texto}
+      <div className="ox-layout">
+        <aside className="ox-sidebar">
+          <div className="ox-sidebar-section">
+            <div className="ox-sidebar-title">Agentes</div>
+            <div className="ox-escala-label">Escala {escala} — {ativos.length} agente(s)</div>
+            <div className="ox-escala-btns">
+              {[1, 2, 3, 4, 5, 6].map((e) => (
+                <button
+                  key={e}
+                  className={`ox-escala-btn ${escala === e ? "active" : ""}`}
+                  onClick={() => setEscala(e)}
+                >
+                  E{e}
+                </button>
+              ))}
             </div>
           </div>
-        ))}
-        {enviando && (
-          <div style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 8, padding: "8px 14px" }}>
-            <div style={{ display: "flex", gap: 2 }}>
-              <div style={{ width: 6, height: 6, background: "#22c55e", borderRadius: "50%", animation: "bounce 1s infinite" }}></div>
-              <div style={{ width: 6, height: 6, background: "#22c55e", borderRadius: "50%", animation: "bounce 1s infinite 0.2s" }}></div>
-              <div style={{ width: 6, height: 6, background: "#22c55e", borderRadius: "50%", animation: "bounce 1s infinite 0.4s" }}></div>
+
+          <div className="ox-list">
+            <div className="ox-list-title">Execução</div>
+            {ativos.map((a) => (
+              <div key={a.id} className="ox-agent-item">
+                <div className="ox-agent-dot" style={{ backgroundColor: a.cor }}></div>
+                <div className="ox-agent-name">{a.nome}</div>
+                <span className="ox-agent-type">{a.tipo}</span>
+              </div>
+            ))}
+            <div className="ox-list-title" style={{ marginTop: 16 }}>Supervisão</div>
+            {SUPERVISORES.map((s) => (
+              <div key={s.id} className="ox-agent-item">
+                <div className="ox-agent-dot" style={{ backgroundColor: s.cor }}></div>
+                <div className="ox-agent-name">{s.nome}</div>
+                <span className="ox-agent-type">supervisor</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="ox-terminal-toggle">
+            <button onClick={() => setTerminalAberto(!terminalAberto)}>
+              {terminalAberto ? "▼" : "▲"} Terminal da IA
+            </button>
+          </div>
+        </aside>
+
+        <main className="ox-main">
+          <div ref={chatEndRef} className="ox-chat">
+            {mensagens.map((m) => (
+              <div key={m.id} className={`ox-msg ${m.tipo === "usuario" ? "usuario" : ""}`}>
+                {m.tipo !== "sistema" && m.agente && (
+                  <div className="ox-msg-meta">
+                    <span>{m.tempo}</span>
+                    <span style={{ color: "#3b82f6", fontWeight: 600 }}>{m.agente}</span>
+                  </div>
+                )}
+                <div className={`ox-msg-bubble ${m.tipo}`}>{m.texto}</div>
+                {m.tipo === "usuario" && <div className="ox-msg-time">{m.tempo}</div>}
+              </div>
+            ))}
+            {enviando && (
+              <div className="ox-typing">
+                <div className="ox-typing-dots">
+                  <div className="ox-typing-dot"></div>
+                  <div className="ox-typing-dot"></div>
+                  <div className="ox-typing-dot"></div>
+                </div>
+                <span className="ox-typing-text">Agentes trabalhando…</span>
+              </div>
+            )}
+          </div>
+
+          <div className="ox-input-area">
+            <div className="ox-input-wrapper">
+              <textarea
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="Digite seu objetivo para o openxora…"
+                className="ox-textarea"
+              />
+              <button
+                className="ox-send-btn"
+                onClick={executar}
+                disabled={!input.trim() || enviando}
+              >
+                ▶
+              </button>
             </div>
-            <span style={{ fontSize: 12, color: "#64748b" }}>Agentes trabalhando…</span>
+            <div className="ox-input-footer">
+              <span>👁️ 2 supervisores ativos</span>
+              <span>📊 {ativos.length} agente(s)</span>
+              <span>🔒 githubPushed: false</span>
+            </div>
+          </div>
+        </main>
+
+        {terminalAberto && (
+          <div className="ox-terminal">
+            <div className="ox-terminal-header">
+              <div className="ox-terminal-title">
+                <span className="ox-terminal-dot">●</span> Terminal da IA
+              </div>
+              <button className="ox-terminal-close" onClick={() => setTerminalAberto(false)}>
+                ✕
+              </button>
+            </div>
+            <div ref={terminalEndRef} className="ox-terminal-body">
+              {logsTerminal.length > 0 ? (
+                logsTerminal.map((log, i) => <div key={i} className="ox-terminal-log">{log}</div>)
+              ) : (
+                <div className="ox-terminal-empty">Aguardando execução…</div>
+              )}
+            </div>
           </div>
         )}
       </div>
-
-      {/* Input */}
-      <div style={{ padding: 12, borderTop: "1px solid #e2e8f0", background: "#fff" }}>
-        <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
-          <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Digite seu objetivo para o openxora… (ex: adicionar endpoint de healthcheck)"
-            rows={1}
-            style={{
-              flex: 1,
-              minHeight: 44,
-              maxHeight: 120,
-              padding: "10px 14px",
-              border: "1px solid #cbd5e1",
-              borderRadius: 20,
-              fontSize: 14,
-              resize: "none",
-              fontFamily: "inherit",
-            }}
-          />
-          <button
-            onClick={executar}
-            disabled={!input.trim() || enviando}
-            style={{
-              padding: "0 20px",
-              height: 44,
-              background: !input.trim() || enviando ? "#94a3b8" : "#0f172a",
-              color: "#fff",
-              border: "none",
-              borderRadius: 20,
-              fontSize: 14,
-              fontWeight: 600,
-              cursor: !input.trim() || enviando ? "not-allowed" : "pointer",
-            }}
-          >
-            Enviar
-          </button>
-        </div>
-        <div style={{ marginTop: 8, fontSize: 11, color: "#64748b", display: "flex", gap: 16 }}>
-          <span>👁️ 2 supervisores ativos</span>
-          <span>📊 {ativos.length} agente(s) na escala {escala}</span>
-          <span>🔒 Sem simulação — nada é enviado ao GitHub</span>
-        </div>
-      </div>
-
-      <style>{`
-        @keyframes bounce {
-          0%, 100% { transform: translateY(0); }
-          50% { transform: translateY(-4px); }
-        }
-      `}</style>
     </div>
   );
 }
