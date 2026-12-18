@@ -55,6 +55,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout (contexto do repositório para o gh)
+        uses: actions/checkout@v4
+
       - name: Baixar artefatos
         uses: actions/download-artifact@v4
         with:
@@ -63,6 +66,7 @@ jobs:
       - name: Criar/atualizar release e anexar variantes
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
         run: |
           TAG="${GITHUB_REF_NAME:-${{ github.event.inputs.tag || 'v1.0.0' }}}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
