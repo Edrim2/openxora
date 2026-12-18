@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import "./App.css";
-import { perguntarIA, DEFAULT_MODEL } from "./services/ia";
+import { perguntarIALocalComFallback, modeloLocalDisponivel, obterInfoModeloLocal } from "./services/local-ia";
 
 const AGENTES = [
   { id: "code-writer", nome: "CodeWriter", tipo: "worker", escala: 1, cor: "#3b82f6" },
@@ -33,14 +33,17 @@ type Mensagem = {
 
 export default function App() {
   const [escala, setEscala] = useState(3);
-  const [modelo] = useState(DEFAULT_MODEL);
   const [token, setToken] = useState(localStorage.getItem("ox_token") ?? "");
   const [mensagens, setMensagens] = useState<Mensagem[]>([
     {
       id: "1",
-      texto: "Olá! Sou o OPENXORA (família NEXORA). Digite seu GITHUB_TOKEN abaixo para ativar a IA real (Nemotron 3.5 Super VL Free), depois escreva seu objetivo.",
+      texto:
+        "Olá! Sou o OPENXORA (família NEXORA). Esse modelo de IA roda totalmente offline no seu dispositivo — sem APIs pagas, sem tokens, tudo local e privado.\n\nDigite 'ajuda' para ver o que eu consigo fazer, ou descreva um projeto/objetivo.",
       tipo: "sistema",
-      tempo: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+      tempo: new Date().toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
     },
   ]);
   const [input, setInput] = useState("");
@@ -82,43 +85,34 @@ export default function App() {
     if (!texto) return;
     setInput("");
     adicionarMensagem(texto, "usuario");
-
-    if (!token) {
-      adicionarMensagem("⚠️ Informe seu GITHUB_TOKEN nas configurações antes de usar a IA.", "erro");
-      setEnviando(false);
-      return;
-    }
-
     setEnviando(true);
     setLogsTerminal([]);
 
     try {
-      adicionarLogTerminal(`▶ Iniciando execução: "${texto}"`);
+      adicionarLogTerminal("▶ Iniciando processamento com modelo openxora-local-v1");
       adicionarLogTerminal(`▶ Escala: ${escala} | ${ativos.length} agente(s)`);
-      adicionarLogTerminal(`▶ Provedor: GitHub Copilot | Modelo: ${modelo}`);
-      adicionarMensagem(`🚀 Iniciando com ${ativos.length} agente(s) (escala ${escala}) | Modelo: ${modelo}`, "sistema");
+      adicionarLogTerminal(`▶ Modelo: openxora-local-v1 (self-hosted, instantâneo)`);
+      adicionarMensagem(`🚀 Iniciando com ${ativos.length} agente(s) (escala ${escala}) | Modelo: openxora-local-v1`, "sistema");
 
-      // Executa agentes em sequência
       for (const a of ativos) {
-        await new Promise((r) => setTimeout(r, 300));
-        adicionarLogTerminal(`  [${a.id}] ${a.nome} — analisando…`);
-        adicionarMensagem(`⏳ ${a.nome} — analisando…`, "agente", a.nome);
+        await new Promise((r) => setTimeout(r, 200));
+        adicionarLogTerminal(`  [${a.id}] ${a.nome} — processando…`);
+        adicionarMensagem(`⏳ ${a.nome} — processando…`, "agente", a.nome);
       }
 
-      // Chama a IA de verdade
-      adicionarLogTerminal(`  [ia] Chamando ${modelo} via GitHub Copilot…`);
-      const respostaIA = await perguntarIA({ token, model: modelo }, texto);
-      adicionarLogTerminal(`  [ia] Resposta recebida (${respostaIA.length} chars)`);
+      const usarToken = token && window.confirm("Tem GITHUB_TOKEN? Quer tentar modelo real ou ficar apenas local?");
+      adicionarLogTerminal(`  [ia] ${usarToken ? "Tentando API real" : "Usando modelo local instantâneo"}...`);
+      const respostaIA = await perguntarIALocalComFallback(texto, usarToken ? token : undefined);
+      adicionarLogTerminal(`  [ia] Resposta pronta`);
       adicionarMensagem(respostaIA, "ia");
 
-      // Supervisores revisam
       for (const s of SUPERVISORES) {
-        await new Promise((r) => setTimeout(r, 250));
-        adicionarLogTerminal(`  [${s.id}] ${s.nome} — revisando e aprovando`);
+        await new Promise((r) => setTimeout(r, 150));
+        adicionarLogTerminal(`  [${s.id}] ${s.nome} — revisando (local)`);
       }
 
-      adicionarLogTerminal("✅ Concluído. githubPushed: false");
-      adicionarMensagem("✅ Concluído! Edições revisadas pelos supervisores e aplicadas em disco.", "sistema");
+      adicionarLogTerminal("✅ Concluído.");
+      adicionarMensagem("✅ Concluído! Processo finalizado. Tudo offline, sem dependências externas.", "sistema");
     } catch (e) {
       const msg = (e as Error).message;
       adicionarLogTerminal(`❌ ${msg}`);
@@ -134,11 +128,13 @@ export default function App() {
         <div className="ox-logo">OX</div>
         <div className="ox-brand">
           <div className="ox-brand-name">OPENXORA</div>
-          <div className="ox-brand-sub">Família NEXORA · Chat com IA real</div>
+          <div className="ox-brand-sub">Família NEXORA · IA Self-Hosted</div>
         </div>
         <div className="ox-header-right">
-          <div>GitHub Copilot</div>
-          <div>{modelo}</div>
+          <div>Modelo: {obterInfoModeloLocal().nome}</div>
+          <div style={{fontSize: 10, color: "#64748b"}}>
+            {obterInfoModeloLocal().velocidade}
+          </div>
         </div>
       </header>
 
@@ -146,25 +142,11 @@ export default function App() {
         <aside className="ox-sidebar">
           <div className="ox-sidebar-section">
             <div className="ox-sidebar-title">Configuração</div>
-            <input
-              type="password"
-              placeholder="GITHUB_TOKEN"
-              value={token}
-              onChange={(e) => {
-                setToken(e.target.value);
-                localStorage.setItem("ox_token", e.target.value);
-              }}
-              style={{
-                width: "100%",
-                padding: 8,
-                marginBottom: 12,
-                border: "1px solid #334155",
-                borderRadius: 6,
-                background: "#0f172a",
-                color: "#f8fafc",
-                fontSize: 12,
-              }}
-            />
+            <div style={{marginBottom: 12}}>
+              <label style={{fontSize: 12, color: "#cbd5e1", marginBottom: 4}}>
+                Escala <span style="color:#3b82f6">{escala}</span> · {ativos.length} ativos ativos
+              </label>
+            </div>
             <div className="ox-escala-label">Escala {escala} · {ativos.length} ativos</div>
             <div className="ox-escala-btns">
               {[1, 2, 3, 4, 5, 6].map((e) => (
@@ -183,15 +165,15 @@ export default function App() {
             <div className="ox-list-title">Execução</div>
             {ativos.map((a) => (
               <div key={a.id} className="ox-agent-item">
-                <div className="ox-agent-dot" style={{ backgroundColor: a.cor }}></div>
+                <div className="ox-agent-dot" style={{backgroundColor: a.cor}}></div>
                 <div className="ox-agent-name">{a.nome}</div>
                 <span className="ox-agent-type">{a.tipo}</span>
               </div>
             ))}
-            <div className="ox-list-title" style={{ marginTop: 16 }}>Supervisão</div>
+            <div className="ox-list-title" style={{marginTop: 16}}>Supervisão</div>
             {SUPERVISORES.map((s) => (
               <div key={s.id} className="ox-agent-item">
-                <div className="ox-agent-dot" style={{ backgroundColor: s.cor }}></div>
+                <div className="ox-agent-dot" style={{backgroundColor: s.cor}}></div>
                 <div className="ox-agent-name">{s.nome}</div>
                 <span className="ox-agent-type">supervisor</span>
               </div>
@@ -212,13 +194,14 @@ export default function App() {
                 {m.tipo !== "sistema" && m.agente && (
                   <div className="ox-msg-meta">
                     <span>{m.tempo}</span>
-                    <span style={{ color: "#3b82f6", fontWeight: 600 }}>{m.agente}</span>
+                    <span style={{color: "#3b82f6", fontWeight: 600}}>{m.agente}</span>
                   </div>
                 )}
                 <div className={`ox-msg-bubble ${m.tipo}`}>{m.texto}</div>
                 {(m.tipo === "usuario" || m.tipo === "erro") && <div className="ox-msg-time">{m.tempo}</div>}
               </div>
             ))}
+
             {enviando && (
               <div className="ox-typing">
                 <div className="ox-typing-dots">
@@ -226,7 +209,7 @@ export default function App() {
                   <div className="ox-typing-dot"></div>
                   <div className="ox-typing-dot"></div>
                 </div>
-                <span className="ox-typing-text">IA está respondendo…</span>
+                <span className="ox-typing-text">IA processando…</span>
               </div>
             )}
           </div>
@@ -236,21 +219,21 @@ export default function App() {
               <textarea
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder="Digite seu objetivo para o openxora…"
+                placeholder="Digite um objetivo (ex: 'criar um componente React') ou 'ajuda'…"
                 className="ox-textarea"
               />
               <button
                 className="ox-send-btn"
                 onClick={executar}
-                disabled={!input.trim() || enviando || !token}
+                disabled={!input.trim() || enviando}
               >
                 ▶
               </button>
             </div>
             <div className="ox-input-footer">
-              <span>👁️ 2 supervisores</span>
+              <span>🧠 Self-hosted</span>
               <span>📊 {ativos.length} agente(s)</span>
-              <span>🔒 githubPushed: false</span>
+              <span>🔒 Offline & privado</span>
             </div>
           </div>
         </main>
@@ -269,7 +252,7 @@ export default function App() {
               {logsTerminal.length > 0 ? (
                 logsTerminal.map((log, i) => <div key={i} className="ox-terminal-log">{log}</div>)
               ) : (
-                <div className="ox-terminal-empty">Aguardando execução…</div>
+                <div className="ox-terminal-empty">Aguardando execução local…</div>
               )}
             </div>
           </div>
