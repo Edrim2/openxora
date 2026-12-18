@@ -85,6 +85,28 @@ openxora run-agents "criar API" . --model nemotron-3.5-super-vl-free --scale 3 -
 
 Os supervisores são o último filtro antes de qualquer gravação em disco; nada é aplicado sem `--authorize` + `--apply`, e nada é simulado.
 
+## 💬 Interface tipo ChatNONET (Android)
+
+O openxora para Android traz uma interface de chat direta, tipo mensageiro (semelhante ao ChatNONET), na tela principal do app:
+
+- **Header** com título OPENXORA, família NEXORA, provedor e modelo
+- **Escala rápida** — botões para escolher de 1 a 6 agentes (quanto mais, mais trabalho e mais resultados)
+- **Lista de mensagens** — bolhas de chat: usuário (escuro), agentes (claro), sistema (tracejado)
+- **Input na parte inferior** — digite seu objetivo e toque em "Enviar"
+- **Indicador de digitação** — mostra quando os agentes estão trabalhando
+- **Rodapé** com resumo: supervisores ativos, número de agentes, regra de segurança
+
+Exemplo de uso na interface Android:
+
+```
+Você: adicionar endpoint de healthcheck
+└─ ✓ CodeWriter (worker) — concluído
+└─ ✓ Debugger (worker) — concluído
+└─ ✓ TestRunner (worker) — concluído
+└─ 👁️ Supervisores ativos: supervisor-code + supervisor-security
+└─ ✅ Concluído! Edições aplicadas em disco.
+```
+
 ## Provedor e modelo de IA
 
 - **Provedor:** GitHub Copilot (exclusivo para GitHub) — exporte `GITHUB_TOKEN` ou `GH_TOKEN`.
