@@ -85,26 +85,39 @@ openxora run-agents "criar API" . --model nemotron-3.5-super-vl-free --scale 3 -
 
 Os supervisores são o último filtro antes de qualquer gravação em disco; nada é aplicado sem `--authorize` + `--apply`, e nada é simulado.
 
-## 💬 Interface tipo ChatNONET (Android)
+## 💬 Interface estilo Gemini (Android)
 
-O openxora para Android traz uma interface de chat direta, tipo mensageiro (semelhante ao ChatNONET), na tela principal do app:
+O openxora para Android traz uma interface de chat moderna, estilo Gemini, com um **painel terminal integrado** que mostra exatamente o que a IA está criando em tempo real:
 
-- **Header** com título OPENXORA, família NEXORA, provedor e modelo
-- **Escala rápida** — botões para escolher de 1 a 6 agentes (quanto mais, mais trabalho e mais resultados)
-- **Lista de mensagens** — bolhas de chat: usuário (escuro), agentes (claro), sistema (tracejado)
-- **Input na parte inferior** — digite seu objetivo e toque em "Enviar"
+- **Header** com OPENXORA, família NEXORA, provedor (GitHub Copilot) e modelo (Nemotron 3.5 Super VL Free)
+- **Sidebar esquerda** — lista dos agentes ativos por escala e supervisores
+- **Botões rápidos E1-E6** — escolha quantos agentes ativar (quanto mais, mais trabalho e mais resultados)
+- **Área principal de chat** — bolhas de conversa: usuário (azul), agentes (escuro), sistema (cinza)
+- **Painel terminal (lado direito)** — toque em "Terminal da IA" para abrir um console que mostra em tempo real:
+  - Qual agente está executando cada passo
+  - Comandos sendo rodados
+  - Aprovação dos supervisores (código + segurança)
+  - Resultado final e confirmação de que nada foi enviado ao GitHub
+- **Input na parte inferior** — digite seu objetivo e toque em ▶ Enviar
 - **Indicador de digitação** — mostra quando os agentes estão trabalhando
-- **Rodapé** com resumo: supervisores ativos, número de agentes, regra de segurança
 
 Exemplo de uso na interface Android:
 
 ```
 Você: adicionar endpoint de healthcheck
-└─ ✓ CodeWriter (worker) — concluído
-└─ ✓ Debugger (worker) — concluído
-└─ ✓ TestRunner (worker) — concluído
-└─ 👁️ Supervisores ativos: supervisor-code + supervisor-security
-└─ ✅ Concluído! Edições aplicadas em disco.
+
+▶ Terminal da IA:
+  ▶ Iniciando execução: "adicionar endpoint de healthcheck"
+  ▶ Escala: 3 | 7 agente(s) de execução
+  ▶ Provedor: GitHub Copilot | Modelo: nemotron-3.5-super-vl-free
+  [code-writer] CodeWriter — analisando e executando…
+  [debugger] Debugger — analisando e executando…
+  [supervisor-code] Supervisor de Código — revisando edições…
+  ✅ Execução concluída. githubPushed: false
+
+✓ CodeWriter — tarefa concluída
+✓ Debugger — tarefa concluída
+✅ Concluído! Todas as edições foram revisadas pelos supervisores e aplicadas em disco.
 ```
 
 ## Provedor e modelo de IA
